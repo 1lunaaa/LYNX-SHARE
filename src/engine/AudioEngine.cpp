@@ -1946,7 +1946,7 @@ AudioEngine::RecordingNotice AudioEngine::openAudioInput (const juce::String& de
     juce::BigInteger wanted;
     wanted.setRange (0, count, true);
 
-    if (! setup.useDefaultInputChannels && setup.inputChannels == wanted && ! deviceManager.getCurrentAudioDevice()->getActiveInputChannels().isZero())
+    if (setup.inputDeviceName == deviceManager.getAudioDeviceSetup().inputDeviceName && ! setup.useDefaultInputChannels && setup.inputChannels == wanted && ! deviceManager.getCurrentAudioDevice()->getActiveInputChannels().isZero())
         return {};
 
     setup.useDefaultInputChannels = false;

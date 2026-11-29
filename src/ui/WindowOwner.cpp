@@ -517,10 +517,8 @@ LRESULT CALLBACK pluginKeyProc (int code, WPARAM vk, LPARAM info)
             if (GetKeyState (VK_CONTROL) & 0x8000) mods |= juce::ModifierKeys::ctrlModifier;
             if (GetKeyState (VK_SHIFT) & 0x8000) mods |= juce::ModifierKeys::shiftModifier;
             if (GetKeyState (VK_MENU) & 0x8000) mods |= juce::ModifierKeys::altModifier;
-            const auto plainCharacter = ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))
-                                        && (mods & (juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier)) == 0;
-            if (! plainCharacter && focusIsInPluginView() && keyForwarder().handler (juce::KeyPress (keyCode, juce::ModifierKeys (mods), 0)))
-                return 1; // ran a LYNX action: the plugin doesn't get the key too
+            if (focusIsInPluginView() && keyForwarder().handler (juce::KeyPress (keyCode, juce::ModifierKeys (mods), 0)))
+                return 1; // ran a LYNX action or typing piano note: the plugin doesn't get the key too
         }
     return CallNextHookEx (pluginKeyHook, code, vk, info);
 }

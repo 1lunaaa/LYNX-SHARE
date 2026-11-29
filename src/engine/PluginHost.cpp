@@ -138,6 +138,15 @@ int fixedPluginBlock (bool maximumSize) noexcept
                          flFixedBlockSize (fixedBlockRate.load (std::memory_order_relaxed), fixedBlockSamples.load (std::memory_order_relaxed), maximumSize));
 }
 
+int serumFixedBlock() noexcept
+{
+    const auto dev = fixedBlockSamples.load (std::memory_order_relaxed);
+    int b = 1024;
+    while (b < dev && b < PluginHost::maxBlockSize)
+        b <<= 1;
+    return juce::jlimit (512, PluginHost::maxBlockSize, b);
+}
+
 void setFixedPluginBlock (int deviceBlock, double sampleRate) noexcept
 {
     fixedBlockSamples.store (juce::jlimit (16, PluginHost::maxBlockSize, deviceBlock), std::memory_order_relaxed);
@@ -2468,11 +2477,21 @@ void PluginHost::clearLoadFailures()
     loadFailures.clear();
 }
 
-std::shared_ptr<Instrument> PluginHost::makeInstrument (const PluginRef& ref, double sampleRate, juce::String* error)
+std::shared_ptr<Instrument> PluginHost::makeInstrument (const PluginRef& refIn, double sampleRate, juce::String* error)
 {
+    auto ref = refIn;
+    const bool isSerum = juce::String (ref.name).containsIgnoreCase ("Serum");
+    if (isSerum)
+    {
+        ref.fixedBuffers = true;
+        ref.maxSizeBuffers = true;
+        ref.hostMaxBuffer = true;
+        ref.allowSmartDisable = false;
+    }
+    const int fixedLen = isSerum ? serumFixedBlock() : (ref.fixedBuffers ? fixedPluginBlock (ref.maxSizeBuffers) : 0);
     juce::String why;
-    if (auto instance = instantiate (ref, sampleRate, &why))
-        return std::make_shared<PluginInstrument> (std::move (instance), maxBlockSize, ref.fixedBuffers ? fixedPluginBlock (ref.maxSizeBuffers) : 0,
+    if (auto instance = isSerum ? createInstance (ref, sampleRate, &why) : instantiate (ref, sampleRate, &why))
+        return std::make_shared<PluginInstrument> (std::move (instance), maxBlockSize, fixedLen,
                                                    HostedOptions::of (ref));
 
     {
@@ -2484,11 +2503,21 @@ std::shared_ptr<Instrument> PluginHost::makeInstrument (const PluginRef& ref, do
     return nullptr;
 }
 
-std::shared_ptr<Effect> PluginHost::makeEffect (const PluginRef& ref, double sampleRate, juce::String* error)
+std::shared_ptr<Effect> PluginHost::makeEffect (const PluginRef& refIn, double sampleRate, juce::String* error)
 {
+    auto ref = refIn;
+    const bool isSerum = juce::String (ref.name).containsIgnoreCase ("Serum");
+    if (isSerum)
+    {
+        ref.fixedBuffers = true;
+        ref.maxSizeBuffers = true;
+        ref.hostMaxBuffer = true;
+        ref.allowSmartDisable = false;
+    }
+    const int fixedLen = isSerum ? serumFixedBlock() : (ref.fixedBuffers ? fixedPluginBlock (ref.maxSizeBuffers) : 0);
     juce::String why;
-    if (auto instance = instantiate (ref, sampleRate, &why))
-        return std::make_shared<PluginEffect> (std::move (instance), maxBlockSize, ref.fixedBuffers ? fixedPluginBlock (ref.maxSizeBuffers) : 0,
+    if (auto instance = isSerum ? createInstance (ref, sampleRate, &why) : instantiate (ref, sampleRate, &why))
+        return std::make_shared<PluginEffect> (std::move (instance), maxBlockSize, fixedLen,
                                                HostedOptions::of (ref));
 
     {

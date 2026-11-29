@@ -701,7 +701,7 @@ void BandLabFxDrawer::showInputDeviceMenu()
             mixerinput::openAudioSettings();
     });
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (inputDeviceBoxBounds())));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (inputDeviceBoxBounds())));
 }
 
 void BandLabFxDrawer::showInputChannelMenu()

@@ -1503,6 +1503,29 @@ bool MainComponent::keyFromSecondaryWindow (const juce::KeyPress& key)
     // (round 165q / issue #12) a text field keeps its typing keys; the rest runs the global actions
     const auto typingIntoText = dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr;
     const auto chord = chordFromKeyPress (key);
+    if (! typingIntoText)
+    {
+        const auto typed = typingKey (chord);
+        if (typed.taken)
+        {
+            const auto code = key.getKeyCode();
+            if (! heldKeys.hasTag (code) && typingLaunches.count (code) == 0)
+            {
+                if (engine.typingNotesLaunchClips())
+                {
+                    for (auto note : typed.notes)
+                        if (perf::Command c; typingPerformance.note (note, true, c))
+                            engine.performanceCommand (c);
+                    typingLaunches[code] = typed.notes;
+                }
+                else
+                    for (auto c : engine.getSelectedChannels())
+                        for (auto note : typed.notes)
+                            heldKeys.press (c, note, 0.8f, code);
+            }
+            return true;
+        }
+    }
     const auto action = keyMap.findFromSecondaryWindow (chord, typingIntoText, typingPiano && (! isPlainKey (chord) || typingKey (chord).taken));
     return ! action.empty() && runAction (action);
 }
