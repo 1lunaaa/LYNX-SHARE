@@ -111,8 +111,11 @@ public:
     void setReversed (bool reversed);
     void setCaption (const juce::String& text); // drawn top-left (empty: file name and length)
     void setEmptyText (const juce::String& text);
+    void setDraggable (bool shouldDrag) noexcept { draggable = shouldDrag; }
 
     void paint (juce::Graphics& g) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent& e) override;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override { repaint(); }
@@ -121,5 +124,7 @@ private:
     WaveformCache::Source source;
     float regionStart = 0.0f, regionEnd = 1.0f;
     bool reversed = false;
+    bool draggable = false;
+    bool dragging = false;
 };
 } // namespace lynx::ui

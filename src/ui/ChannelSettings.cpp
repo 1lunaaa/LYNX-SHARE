@@ -3016,7 +3016,8 @@ public:
         }
 
         wave.setEmptyText (tr ("No sample loaded"));
-        wave.setTooltip (tr ("The sample: colours show where it is bass-heavy (warm) or bright (cool); outside Start/End is dimmed"));
+        wave.setDraggable (true);
+        wave.setTooltip (tr ("The sample: drag onto the Playlist or a plugin; colours show bass (warm) vs bright (cool)"));
         addAndMakeVisible (wave);
 
         refresh();
