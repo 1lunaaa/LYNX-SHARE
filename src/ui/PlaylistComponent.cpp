@@ -2593,6 +2593,25 @@ Clip PlaylistComponent::makeBrushClip (int track, std::int64_t start) const
     c.start = juce::jmax<std::int64_t> (0, start);
     c.length = song.patterns[(std::size_t) song.currentPattern].effectiveLength (song.beatsPerBar);
 
+    if (brush.templateClip.has_value() && brush.templateClip->kind == brush.kind)
+    {
+        const auto& tpl = *brush.templateClip;
+        const bool matches = (tpl.kind == ClipKind::pattern && tpl.pattern == song.currentPattern)
+                          || (tpl.kind == ClipKind::audio && tpl.channel == brush.index && brush.index >= 0 && brush.index < (int) song.channels.size())
+                          || (tpl.kind == ClipKind::automation && tpl.automation == brush.index && brush.index >= 0 && brush.index < (int) song.automations.size());
+        if (matches)
+        {
+            c = tpl;
+            c.track = track;
+            c.start = juce::jmax<std::int64_t> (0, start);
+            c.uid = 0;
+            c.crossfadeIn = 0;
+            c.crossfadeOut = 0;
+            c.gridSlot = -1;
+            return c;
+        }
+    }
+
     if (brush.kind == ClipKind::audio && brush.index >= 0 && brush.index < (int) song.channels.size()
         && song.channels[(std::size_t) brush.index].instrument == InstrumentKind::audioClip)
     {
@@ -3286,20 +3305,25 @@ void PlaylistComponent::mouseDown (const juce::MouseEvent& e)
         if (c.kind == ClipKind::pattern)
         {
             brush = {};
+            brush.templateClip = c;
             if (c.pattern != engine.getSong().currentPattern)
                 engine.editSong ([p = c.pattern] (Song& s) { s.currentPattern = p; }, false);
         }
         else if (c.kind == ClipKind::audio)
         {
+            brush = {};
             brush.kind = ClipKind::audio;
             brush.index = c.channel;
+            brush.templateClip = c;
             engine.setSelectedChannel (c.channel);
             engine.sendChangeMessage();
         }
         else if (c.kind == ClipKind::automation)
         {
+            brush = {};
             brush.kind = ClipKind::automation;
             brush.index = c.automation;
+            brush.templateClip = c;
             engine.sendChangeMessage();
         }
         return;
@@ -6715,7 +6739,8 @@ void PlaylistComponent::changeListenerCallback (juce::ChangeBroadcaster* source)
     if (engine.getSong().currentPattern != knownCurrentPattern)
     {
         knownCurrentPattern = engine.getSong().currentPattern;
-        brush = {};
+        if (! brush.templateClip.has_value() || brush.templateClip->kind != ClipKind::pattern || brush.templateClip->pattern != knownCurrentPattern)
+            brush = {};
     }
 
     followButton.setToggleState (EditorGlobals::get().isFollowing (false), juce::dontSendNotification);
