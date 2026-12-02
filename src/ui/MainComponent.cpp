@@ -544,12 +544,15 @@ MainComponent::MainComponent (AudioEngine& e, bool restoreUserSettings)
             engine.editSong ([targetCh, c = std::move (c), newName] (Song& s) mutable {
                 if (targetCh < 0 || targetCh >= (int) s.channels.size())
                     return;
-                const auto keptColour = s.channels[(std::size_t) targetCh].colour;
-                c.colour = keptColour;
-                s.channels[(std::size_t) targetCh] = std::move (c);
+                replaceGenerator (s, targetCh, std::move (c));
+                const auto syncedInsert = s.channels[(std::size_t) targetCh].mixerTrack;
                 for (auto& pt : s.playlistTracks)
                     if (pt.channel == targetCh)
+                    {
                         pt.name = newName;
+                        if (syncedInsert > 0)
+                            pt.mixerTrack = syncedInsert;
+                    }
             });
             rack.toggleEditor (targetCh, true);
         }
@@ -2001,7 +2004,7 @@ void MainComponent::loadUiSettings()
         else if (key == "chordNearHint")
             chordShowNearHint = on;
         else if (key == "stretchedClipsLoop")
-            setStretchedClipsLoop (on);
+            setStretchedClipsLoop (false);
         else if (key == "clipLaunchWorkflow") // (round 181a; applied when the window is ready)
             startInClipLaunchWorkflow = on;
         else if (key == "lanesBeforeClipLaunch")

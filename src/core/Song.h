@@ -1401,7 +1401,7 @@ static_assert (offsetof (Clip, gridSlot) + sizeof (std::int16_t) <= offsetof (Cl
 // General, "Stretched pattern clips loop their pattern"), default on; off = FL's behaviour. Not saved in projects.
 inline std::atomic<bool>& stretchedClipsLoopFlag() noexcept
 {
-    static std::atomic<bool> on { true };
+    static std::atomic<bool> on { false };
     return on;
 }
 inline bool stretchedClipsLoop() noexcept { return stretchedClipsLoopFlag().load (std::memory_order_relaxed); }

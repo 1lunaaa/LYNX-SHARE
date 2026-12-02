@@ -46,7 +46,7 @@ class WrapperSettingsPage final : public juce::Component, private juce::ChangeLi
 {
 public:
     WrapperSettingsPage (AudioEngine& e, std::function<PluginRef* (Song&)> f, juce::AudioPluginInstance& p, bool channel)
-        : engine (e), find (std::move (f)), plugin (p)
+        : engine (e), find (std::move (f)), plugin (p), isChannel (channel)
     {
         const char* tabNames[] = { TR_NOOP ("Settings"), TR_NOOP ("Processing"), TR_NOOP ("Troubleshooting") };
         for (int t = 0; t < 3; ++t)
@@ -128,6 +128,38 @@ public:
             });
         };
         addChildComponent (bitSize);
+        mixerTrackBox.addItem (tr ("Master (0)"), 1);
+        for (int m = 1; m < maxMixerTracks; ++m)
+            mixerTrackBox.addItem (juce::String (m), m + 1);
+        mixerTrackBox.setTooltip (tr ("Mixer insert track this instrument routes its audio to"));
+        mixerTrackBox.onChange = [this] {
+            const int targetInsert = mixerTrackBox.getSelectedId() - 1;
+            if (targetInsert < 0)
+                return;
+            engine.editSong ([fn = find, targetInsert] (Song& song) {
+                auto* ref = fn (song);
+                if (ref == nullptr)
+                    return;
+                while ((int) song.mixer.size() <= targetInsert)
+                {
+                    MixerTrack mt;
+                    mt.name = "Insert " + std::to_string (song.mixer.size());
+                    song.mixer.push_back (std::move (mt));
+                }
+                for (int idx = 0; idx < (int) song.channels.size(); ++idx)
+                {
+                    if (&song.channels[(std::size_t) idx].plugin == ref)
+                    {
+                        song.channels[(std::size_t) idx].mixerTrack = targetInsert;
+                        for (auto& pt : song.playlistTracks)
+                            if (pt.mode == PlaylistTrackMode::instrument && pt.channel == idx && targetInsert > 0)
+                                pt.mixerTrack = targetInsert;
+                        break;
+                    }
+                }
+            });
+        };
+        addChildComponent (mixerTrackBox);
         locate.setButtonText (tr ("Locate"));
         locate.setTooltip (tr ("Show the plugin's file in the file manager"));
         locate.onClick = [this] { juce::File (plugin.getPluginDescription().fileOrIdentifier).revealToUser(); };
@@ -140,7 +172,7 @@ public:
 
     ~WrapperSettingsPage() override { engine.removeChangeListener (this); }
 
-    int preferredHeight() const { return bridge32Supported() ? 474 : 410; } // (+ Options › Bit size where it applies)
+    int preferredHeight() const { return (bridge32Supported() || isChannel) ? 474 : 410; } // (+ Options › Bit size where it applies)
 
     void paint (juce::Graphics& g) override
     {
@@ -233,12 +265,21 @@ public:
                         show (bendRange, row.removeFromRight (70).reduced (0, 2));
                     show (*toggles[(int) i], row);
                 }
-            if (bridge32Supported())
+            if (bridge32Supported() || isChannel)
             {
                 auto options = group (area, headerHeight + rowHeight + 8, tr ("Options"));
                 auto row = options.removeFromTop (rowHeight);
-                label (row.removeFromLeft (80), tr ("Bit size"));
-                show (bitSize, row.removeFromLeft (110).reduced (0, 2));
+                if (bridge32Supported())
+                {
+                    label (row.removeFromLeft (80), tr ("Bit size"));
+                    show (bitSize, row.removeFromLeft (110).reduced (0, 2));
+                    row.removeFromLeft (24);
+                }
+                if (isChannel)
+                {
+                    label (row.removeFromLeft (85), tr ("Mixer track"));
+                    show (mixerTrackBox, row.removeFromLeft (95).reduced (0, 2));
+                }
             }
         }
         else
@@ -356,6 +397,16 @@ private:
             if (options[i].member == &PluginRef::separateProcess && pluginSandboxEnabled())
                 toggles[(int) i]->setToggleState (true, juce::dontSendNotification), toggles[(int) i]->setEnabled (false);
         bitSize.setSelectedId (ref->bitSize == 32 ? 2 : ref->bitSize == 64 ? 3 : 1, juce::dontSendNotification);
+        if (isChannel)
+        {
+            const auto& s = engine.getSong();
+            for (const auto& ch : s.channels)
+                if (&ch.plugin == ref)
+                {
+                    mixerTrackBox.setSelectedId (juce::jlimit (0, maxMixerTracks - 1, ch.mixerTrack) + 1, juce::dontSendNotification);
+                    break;
+                }
+        }
         inPort.setSelectedId (ref->midiInPort + 2, juce::dontSendNotification);
         bendRange.setSelectedId (ref->bendRange, juce::dontSendNotification);
         bendRange.setEnabled (ref->sendBendRange);
@@ -380,7 +431,8 @@ private:
     juce::AudioPluginInstance& plugin;
     juce::OwnedArray<juce::TextButton> tabs;
     juce::OwnedArray<juce::ToggleButton> toggles;
-    juce::ComboBox inPort, outPort, bendRange, bitSize;
+    juce::ComboBox inPort, outPort, bendRange, bitSize, mixerTrackBox;
+    bool isChannel = false;
     juce::TextButton latency, locate;
     int tab = 0;
     std::vector<std::pair<juce::Rectangle<int>, juce::String>> groups;

@@ -22,16 +22,17 @@ void Pattern::sortNotes()
 
 std::int64_t Pattern::effectiveLength (int beatsPerBar) const noexcept
 {
-    if (lengthTicks > 0)
-        return lengthTicks;
-
     const std::int64_t bar = (std::int64_t) ppq * std::max (1, beatsPerBar);
     std::int64_t end = 0;
 
     for (auto& n : notes)
         end = std::max (end, n.start + std::max<std::int64_t> (n.length, 1));
 
-    return std::max<std::int64_t> (bar, (end + bar - 1) / bar * bar);
+    const auto autoLen = std::max<std::int64_t> (bar, (end + bar - 1) / bar * bar);
+    if (lengthTicks > 0)
+        return std::max (lengthTicks, end > 0 ? autoLen : lengthTicks);
+
+    return autoLen;
 }
 
 bool Pattern::hasStep (int channel, int step) const noexcept
@@ -124,7 +125,7 @@ void followPatternLengths (const std::vector<std::int64_t>& before, Song& song)
 
         song.forEachClipList ([&] (std::vector<Clip>& clips) {
             for (auto& c : clips)
-                if (c.kind == ClipKind::pattern && c.pattern == (int) i && c.offset == 0 && c.length == before[i])
+                if (c.kind == ClipKind::pattern && c.pattern == (int) i && c.offset == 0 && (c.length == before[i] || (now > before[i] && c.length < now)))
                     c.length = now;
         });
     }
@@ -239,17 +240,25 @@ int Song::nextFreeInsert() const
 
 int Song::claimFreeInsert()
 {
-    // a guest's reserved range may lie past the mixer's end: it grows to reach it
+    auto isFreeIncludingPlaylist = [this] (int t) {
+        if (insertInUse (t))
+            return false;
+        for (const auto& pt : playlistTracks)
+            if (pt.mode != PlaylistTrackMode::unassigned && pt.mixerTrack == t)
+                return false;
+        return true;
+    };
     if (const auto* me = session.self(); me != nullptr && me->insertCount > 0 && ! mixer.empty())
         for (int t = std::max (1, me->insertFirst); t < me->insertFirst + me->insertCount && t < maxMixerTracks; ++t)
         {
             while ((int) mixer.size() <= t)
                 mixer.emplace_back().name = "Insert " + std::to_string (mixer.size());
-            if (! insertInUse (t))
+            if (isFreeIncludingPlaylist (t))
                 return t;
         }
-    if (const auto t = nextFreeInsert(); t > 0)
-        return t;
+    for (int t = 1; t < (int) mixer.size(); ++t)
+        if (isFreeIncludingPlaylist (t))
+            return t;
     if (mixer.empty() || (int) mixer.size() >= maxMixerTracks)
         return 0;
     // a new insert past the end, skipping other participants' reserved ones (they are added as plain inserts)

@@ -5479,12 +5479,7 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
         }
         ui::addItemHeader (menu, many ? kind + " (" + juce::String ((int) targets.size()) + ")" : kind, sourceName, colour);
     }
-    menu.addItem (tr ("Properties..."), [this, index, targets] {
-        showClipProperties (engine, index, targets, [safe = juce::Component::SafePointer<PlaylistComponent> (this)] {
-            if (safe != nullptr)
-                safe->sortClips();
-        });
-    });
+    juce::PopupMenu moreOptions;
 
     if (clip.kind == ClipKind::pattern && onRenamePattern)
         menu.addItem (theme::mnemonic (tr ("Rename and color..."), 'R'), [this, p = clip.pattern] { onRenamePattern (p); });
@@ -5500,50 +5495,6 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
                                              });
                                      });
         });
-
-    // FL's "Change color..." / "Random color" (the clip's source: its pattern, or its audio channel)
-    if (clip.kind != ClipKind::automation)
-    {
-        auto setColour = [this, kind = clip.kind, src = clip.kind == ClipKind::pattern ? clip.pattern : clip.channel] (std::uint32_t colour) {
-            engine.editSong ([kind, src, colour] (Song& s) {
-                if (kind == ClipKind::pattern && src >= 0 && src < (int) s.patterns.size())
-                    s.patterns[(std::size_t) src].colour = colour;
-                else if (kind == ClipKind::audio && src >= 0 && src < (int) s.channels.size())
-                    s.channels[(std::size_t) src].colour = colour;
-            });
-        };
-        const auto current = clip.kind == ClipKind::pattern ? (clip.pattern >= 0 && clip.pattern < (int) song.patterns.size() ? song.patterns[(std::size_t) clip.pattern].colour : 0u)
-                                                            : (clip.channel >= 0 && clip.channel < (int) song.channels.size() ? song.channels[(std::size_t) clip.channel].colour : 0u);
-        menu.addSubMenu (tr ("Change color"), ui::colourMenu (current, setColour, juce::Rectangle<int> (juce::Desktop::getMousePosition().x, juce::Desktop::getMousePosition().y, 1, 1)));
-        menu.addItem (tr ("Random color"), [setColour] {
-            const auto& palette = lynxPalette();
-            setColour (palette[(std::size_t) juce::Random::getSystemRandom().nextInt ((int) palette.size())]);
-        });
-    }
-    menu.addSeparator();
-
-    // FL's "Select source pattern / channel": the clip plays another source (patterns; audio clip channels; automations)
-    {
-        juce::PopupMenu sources;
-        if (clip.kind == ClipKind::pattern)
-            for (int p = 0; p < (int) song.patterns.size(); ++p)
-                sources.addItem (juce::String::fromUTF8 (song.patterns[(std::size_t) p].name.c_str()), true, p == clip.pattern,
-                                 [this, targets, p] { engine.editSong ([targets, p] (Song& s) { clipops::setClipSource (s, targets, ClipKind::pattern, p); }); });
-        else if (clip.kind == ClipKind::audio)
-        {
-            for (int ch = 0; ch < (int) song.channels.size(); ++ch)
-                if (song.channels[(std::size_t) ch].instrument == InstrumentKind::audioClip)
-                    sources.addItem (juce::String::fromUTF8 (song.channels[(std::size_t) ch].name.c_str()), true, ch == clip.channel,
-                                     [this, targets, ch] { engine.editSong ([targets, ch] (Song& s) { clipops::setClipSource (s, targets, ClipKind::audio, ch); }); });
-        }
-        else
-            for (int a = 0; a < (int) song.automations.size(); ++a)
-                sources.addItem (juce::String::fromUTF8 (song.automations[(std::size_t) a].name.c_str()), true, a == clip.automation,
-                                 [this, targets, a] { engine.editSong ([targets, a] (Song& s) { clipops::setClipSource (s, targets, ClipKind::automation, a); }); });
-        menu.addSubMenu (clip.kind == ClipKind::pattern ? tr ("Select source pattern") : tr ("Select source channel"), sources, sources.getNumItems() > 1);
-    }
-    if (clip.kind == ClipKind::audio && clip.channel >= 0 && clip.channel < (int) song.channels.size())
-        menu.addItem (tr ("Channel settings"), [this, ch = clip.channel] { openChannelSettings (engine, ch); });
 
     if (clip.kind == ClipKind::pattern)
         menu.addItem (tr ("Make unique") + "\tShift+V+drag", [this, targets] {
@@ -5564,13 +5515,11 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
             });
         });
 
-    menu.addItem (tr ("Select all clips of this source"), [this, index] { setSelection (clipops::sameSource (engine.getSong(), index)); });
     menu.addSeparator();
 
     // --- comping (round 163): a take lane's clip onto its comp track (the group header above) ----------
     if (const auto comp = takes::compTrackOf (song, clip.track); comp >= 0 && clip.kind == ClipKind::audio)
     {
-        // the loop region where it covers the clip (comping a phrase), else the whole clip
         const auto useLoop = song.hasLoop() && song.loopStart < clip.end() && song.loopEnd > clip.start;
         const auto from = useLoop ? std::max (song.loopStart, clip.start) : clip.start;
         const auto to = useLoop ? std::min (song.loopEnd, clip.end()) : clip.end();
@@ -5582,7 +5531,7 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
         menu.addSeparator();
     }
 
-    // --- cutting and joining -------------------------------------------------------------------------
+    // --- cutting -------------------------------------------------------------------------------------
     const auto splitAt = snap (xToTick (mouseX) + gridTicks() / 2.0, true);
     menu.addItem (tr ("Split here"), splitAt > clip.start && splitAt < clip.end(), false, [this, index, splitAt] {
         setSelection ({});
@@ -5592,13 +5541,65 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
         });
         sortClips();
     });
+
+    // --- secondary options moved into "More options..." ----------------------------------------------
+    moreOptions.addItem (tr ("Properties..."), [this, index, targets] {
+        showClipProperties (engine, index, targets, [safe = juce::Component::SafePointer<PlaylistComponent> (this)] {
+            if (safe != nullptr)
+                safe->sortClips();
+        });
+    });
+
+    if (clip.kind != ClipKind::automation)
     {
-        // FL's "Chop" submenu: to the grid, or in bars / beats / parts of a beat
+        auto setColour = [this, kind = clip.kind, src = clip.kind == ClipKind::pattern ? clip.pattern : clip.channel] (std::uint32_t colour) {
+            engine.editSong ([kind, src, colour] (Song& s) {
+                if (kind == ClipKind::pattern && src >= 0 && src < (int) s.patterns.size())
+                    s.patterns[(std::size_t) src].colour = colour;
+                else if (kind == ClipKind::audio && src >= 0 && src < (int) s.channels.size())
+                    s.channels[(std::size_t) src].colour = colour;
+            });
+        };
+        const auto current = clip.kind == ClipKind::pattern ? (clip.pattern >= 0 && clip.pattern < (int) song.patterns.size() ? song.patterns[(std::size_t) clip.pattern].colour : 0u)
+                                                            : (clip.channel >= 0 && clip.channel < (int) song.channels.size() ? song.channels[(std::size_t) clip.channel].colour : 0u);
+        moreOptions.addSubMenu (tr ("Change color"), ui::colourMenu (current, setColour, juce::Rectangle<int> (juce::Desktop::getMousePosition().x, juce::Desktop::getMousePosition().y, 1, 1)));
+        moreOptions.addItem (tr ("Random color"), [setColour] {
+            const auto& palette = lynxPalette();
+            setColour (palette[(std::size_t) juce::Random::getSystemRandom().nextInt ((int) palette.size())]);
+        });
+    }
+
+    moreOptions.addSeparator();
+    {
+        juce::PopupMenu sources;
+        if (clip.kind == ClipKind::pattern)
+            for (int p = 0; p < (int) song.patterns.size(); ++p)
+                sources.addItem (juce::String::fromUTF8 (song.patterns[(std::size_t) p].name.c_str()), true, p == clip.pattern,
+                                 [this, targets, p] { engine.editSong ([targets, p] (Song& s) { clipops::setClipSource (s, targets, ClipKind::pattern, p); }); });
+        else if (clip.kind == ClipKind::audio)
+        {
+            for (int ch = 0; ch < (int) song.channels.size(); ++ch)
+                if (song.channels[(std::size_t) ch].instrument == InstrumentKind::audioClip)
+                    sources.addItem (juce::String::fromUTF8 (song.channels[(std::size_t) ch].name.c_str()), true, ch == clip.channel,
+                                     [this, targets, ch] { engine.editSong ([targets, ch] (Song& s) { clipops::setClipSource (s, targets, ClipKind::audio, ch); }); });
+        }
+        else
+            for (int a = 0; a < (int) song.automations.size(); ++a)
+                sources.addItem (juce::String::fromUTF8 (song.automations[(std::size_t) a].name.c_str()), true, a == clip.automation,
+                                 [this, targets, a] { engine.editSong ([targets, a] (Song& s) { clipops::setClipSource (s, targets, ClipKind::automation, a); }); });
+        moreOptions.addSubMenu (clip.kind == ClipKind::pattern ? tr ("Select source pattern") : tr ("Select source channel"), sources, sources.getNumItems() > 1);
+    }
+    if (clip.kind == ClipKind::audio && clip.channel >= 0 && clip.channel < (int) song.channels.size())
+        moreOptions.addItem (tr ("Channel settings"), [this, ch = clip.channel] { openChannelSettings (engine, ch); });
+
+    moreOptions.addItem (tr ("Select all clips of this source"), [this, index] { setSelection (clipops::sameSource (engine.getSong(), index)); });
+    moreOptions.addSeparator();
+    {
         juce::PopupMenu chop;
         auto chopBy = [this, targets] (std::int64_t grid) {
             setSelection ({});
             engine.editSong ([targets, grid] (Song& s) {
-                for (auto i : targets) // chopping adds clips at the end: indices below stay valid
+                for (auto i : targets)
                     noteedit::chopClip (s.playlist, i, grid);
             });
             sortClips();
@@ -5613,9 +5614,9 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
                                                                { TR_NOOP ("Chop in 8th beats"), (std::int64_t) ppq / 8 } };
         for (const auto& [label, ticks] : sizes)
             chop.addItem (tr (label), [chopBy, t = ticks] { chopBy (t); });
-        menu.addSubMenu (tr ("Chop"), chop);
+        moreOptions.addSubMenu (tr ("Chop"), chop);
     }
-    menu.addItem (tr ("Merge clips"), clipops::canMerge (song, targets), false, [this, targets] {
+    moreOptions.addItem (tr ("Merge clips"), clipops::canMerge (song, targets), false, [this, targets] {
         setSelection ({});
         engine.editSong ([targets] (Song& s) { clipops::mergeClips (s, targets); });
         sortClips();
@@ -5638,12 +5639,13 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
             });
         });
 
-        menu.addItem (tr ("Extract stems from sample"), sample != nullptr, false,
-                      [this, index] { extractStemsFromClip (engine, index, [this] { sortClips(); }); });
-
-        menu.addItem (tr ("Pitch... (semitones, cents, keep length)"), sample != nullptr, false,
-                      [this, ch = clip.channel] { showSamplePitchDialog (engine, ch); });
         menu.addItem (tr ("Normalize"), [this, targets] { normalizeClips (targets); });
+
+        moreOptions.addSeparator();
+        moreOptions.addItem (tr ("Extract stems from sample"), sample != nullptr, false,
+                             [this, index] { extractStemsFromClip (engine, index, [this] { sortClips(); }); });
+        moreOptions.addItem (tr ("Pitch... (semitones, cents, keep length)"), sample != nullptr, false,
+                             [this, ch = clip.channel] { showSamplePitchDialog (engine, ch); });
 
         juce::PopupMenu gains;
         for (auto db : { 6.0f, 3.0f, 0.0f, -3.0f, -6.0f, -12.0f })
@@ -5754,11 +5756,11 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
                 });
             });
 
-        menu.addItem (tr ("Open in a new Sampler channel"), sample != nullptr, false, [this, ch = clip.channel] {
+        moreOptions.addItem (tr ("Open in a new Sampler channel"), sample != nullptr, false, [this, ch = clip.channel] {
             if (onOpenInSampler)
                 onOpenInSampler (ch);
         });
-        menu.addItem (tr ("Edit in the audio editor..."), sample != nullptr, false, [this, ch = clip.channel] { openAudioEditorForChannel (engine, ch); });
+        moreOptions.addItem (tr ("Edit in the audio editor..."), sample != nullptr, false, [this, ch = clip.channel] { openAudioEditorForChannel (engine, ch); });
         menu.addItem (tr ("Show the file in Explorer"), juce::File (path).existsAsFile(), false, [path] { juce::File (path).revealToUser(); });
     }
 
@@ -5815,6 +5817,9 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
         setSelection (targets);
         deleteSelection();
     });
+
+    menu.addSeparator();
+    menu.addSubMenu (tr ("More options..."), moreOptions);
 
     return menu;
 }

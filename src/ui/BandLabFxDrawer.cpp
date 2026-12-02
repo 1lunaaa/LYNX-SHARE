@@ -459,11 +459,9 @@ void BandLabFxDrawer::paint (juce::Graphics& g)
         g.drawText (tr ("Entrada"), 24, 46, 200, 16, juce::Justification::centredLeft, false);
 
         juce::String devName = tr ("Seleccionar microfono...");
-            const auto curSetup = engine.getDeviceManager().getAudioDeviceSetup();
-            if (curSetup.inputDeviceName.isNotEmpty())
-                devName = curSetup.inputDeviceName;
-            else if (auto* dev = engine.getDeviceManager().getCurrentAudioDevice(); dev != nullptr && dev->getName().isNotEmpty())
-                devName = dev->getName();
+        const auto curSetup = engine.getDeviceManager().getAudioDeviceSetup();
+        if (curSetup.inputDeviceName.isNotEmpty())
+            devName = curSetup.inputDeviceName;
 
         const auto devBox = inputDeviceBoxBounds().toFloat();
         fillRoundRect (g, devBox, radius::sm, hoverInputPart == 1 ? colour::bg3 : colour::bg2);
@@ -725,8 +723,10 @@ void BandLabFxDrawer::showInputChannelMenu()
     menu.addSectionHeader (tr ("Canal de entrada"));
     menu.addItem (tr ("Sin entrada (ninguno)"), true, curCh < 0, [this] {
         engine.setInsertInput (track, -1, true);
+        engine.setInsertMonitor (track, InputMonitor::off);
         if (track > 0)
             engine.setInsertArmed (track, false);
+        engine.releaseAudioInputIfUnused();
         repaint();
     });
 

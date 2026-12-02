@@ -275,6 +275,7 @@ AudioEngine::AudioEngine (bool openAudioDevice, int workerThreads, bool userPlug
             choosePreferredDriver(); // Linux: PipeWire, then JACK, then ALSA
             chooseSafeBufferSize(); // no saved setup: a buffer with room for heavy projects (Settings › Audio changes it)
         }
+        releaseAudioInputIfUnused();
         mark ("  engine: device opened");
         deviceManager.addAudioCallback (this);
         if (rackProcessor != nullptr)
@@ -2543,6 +2544,17 @@ void AudioEngine::editSong (const std::function<void (Song&)>& edit, bool undoab
 
     const auto lengthsBefore = patternLengths (song);
     edit (song);
+    for (auto& pat : song.patterns)
+    {
+        if (pat.lengthTicks > 0)
+        {
+            std::int64_t maxEnd = 0;
+            for (const auto& n : pat.notes)
+                maxEnd = std::max (maxEnd, n.start + std::max<std::int64_t> (n.length, 1));
+            if (maxEnd > pat.lengthTicks)
+                pat.lengthTicks = 0;
+        }
+    }
     followPatternLengths (lengthsBefore, song);
     clipops::updateCrossfades (song); // FL's automatic crossfades follow every edit (round 166e)
     publishSong();
