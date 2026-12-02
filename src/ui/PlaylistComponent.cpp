@@ -6480,6 +6480,8 @@ bool addAudioClip (AudioEngine& engine, const juce::File& file, std::int64_t sta
             c.name = name;
             c.instrument = InstrumentKind::audioClip;
             c.samplePath = path;
+            c.sampler = {};
+            c.sampler.useLoopPoints = false;
             // dropped on an audio track: the new channel plays through its mixer track (FL [DECOMP FUN_012f2a10])
             const auto linked = trackmodes::armableInsert (s, track);
             c.mixerTrack = linked > 0 ? linked : s.claimFreeInsert();

@@ -3650,6 +3650,7 @@ void PianoRollComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::
     const auto wheel = flmods::normalisedWheel (rawWheel); // Windows touchpads: pieces of a notch (round 170e)
     const auto ctrl = flmods::ctrl (e.mods), alt = e.mods.isAltDown(), shift = e.mods.isShiftDown();
     const auto overGrid = gridArea().contains (e.getPosition()) || velocityArea().contains (e.getPosition());
+    const auto overRuler = e.y >= rulerTop && e.y < headerHeight && e.x >= keyboardWidth;
 
     // Alt+wheel: the velocity (or the lane's property) of the selected notes wherever the mouse is, with nothing
     // selected of the note nearest to the mouse (FL 2026, round 166e); Ctrl+Alt: fine steps
@@ -3698,7 +3699,7 @@ void PianoRollComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::
         rowHeight = juce::jlimit (gesture::minKeyHeight, gesture::maxKeyHeight, rowHeight + (wheel.deltaY > 0 ? 2 : -2));
         scrollY = juce::jmax (0, rowFor (key) * rowHeight + offset - (e.y - headerHeight));
     }
-    else if (ctrl)
+    else if (ctrl || (overRuler && ! shift && ! alt))
     {
         // zoom keeping the tick under the mouse in place
         const auto anchorPixels = (double) juce::jmax (0, e.x - keyboardWidth);
@@ -4240,12 +4241,16 @@ bool PianoRollComponent::playheadFrame (double)
     // the playhead shows while the edited pattern plays: Pattern mode, or a clip of it in Song mode (round 162);
     // stopped in Step edit too (round 170e5): it is where the next played note goes (FL enters step-edit notes at the
     // song position, which it draws in the Piano roll), and it moves a snap step on after each one
-    if ((playing || engine.isStepEdit()) && isShowing())
+    if (isShowing())
     {
         const auto& song = engine.getSong();
-        // (between two audio blocks it moves on at the song's tempo: smooth at 144 Hz, round 174e)
-        tick = transportedit::patternPlayhead (song, song.currentPattern, transport.positionTicks.load() + engine.playheadAdvanceTicks(),
-                                               engine.patternLinearOrigin());
+        const auto pos = transport.positionTicks.load() + (playing ? engine.playheadAdvanceTicks() : 0.0);
+        tick = transportedit::patternPlayhead (song, song.currentPattern, pos, engine.patternLinearOrigin());
+        if (tick < 0.0 && ! playing)
+        {
+            const auto length = (double) std::max<std::int64_t> (1, currentPattern (song).effectiveLength (song.beatsPerBar));
+            tick = std::fmod (std::max (0.0, pos), length);
+        }
     }
 
     // whenever it moved: the line is anti-aliased, so even a fraction of a pixel shows (zoomed out, a playhead crossing
