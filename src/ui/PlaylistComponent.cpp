@@ -4853,9 +4853,104 @@ juce::PopupMenu PlaylistComponent::buildClipMenu (int index, int mouseX)
             engine.editSong ([targets] (Song& s) { polish::makeClipsUnique (s, targets); });
         });
     else if (clip.kind == ClipKind::audio)
-        menu.addItem (tr ("Make unique"), [this, targets] {
-            engine.editSong ([targets] (Song& s) { clipops::makeAudioUnique (s, targets); });
+{
+    menu.addItem (tr ("Make unique"), [this, targets] {
+        engine.editSong ([targets] (Song& s) { clipops::makeAudioUnique (s, targets); });
+    });
+    menu.addItem (tr ("Make unique as sample"), [this, index] {
+        const auto& songSnap = engine.getSong();
+        if (index < 0 || index >= (int) songSnap.playlist.size())
+            return;
+        const auto clipSnap = songSnap.playlist[(std::size_t) index];
+        if (clipSnap.kind != ClipKind::audio || clipSnap.channel < 0 || clipSnap.channel >= (int) songSnap.channels.size())
+            return;
+        const auto& chSnap = songSnap.channels[(std::size_t) clipSnap.channel];
+        const auto srcPath = juce::String::fromUTF8 (chSnap.samplePath.c_str());
+        if (srcPath.isEmpty())
+            return;
+        auto data = engine.getSampleLibrary().load (srcPath);
+        if (data == nullptr)
+            return;
+        const auto totalFrames = (std::int64_t) (data->isMapped() ? data->mappedFrames : data->left.size());
+        const auto* leftPtr = data->isMapped() ? data->mappedLeft : data->left.data();
+        const auto* rightPtr = data->isMapped() ? data->mappedRight : (data->right.empty() ? nullptr : data->right.data());
+        if (totalFrames <= 0 || leftPtr == nullptr || data->sampleRate <= 0.0)
+            return;
+
+        const double fpt = clipops::framesPerTick (chSnap, clipSnap, (double) totalFrames, data->sampleRate, songSnap.bpm);
+        if (fpt <= 0.0)
+            return;
+
+        const double offFrames = std::max (0.0, ((double) clipSnap.offset + (double) clipSnap.offsetFraction) * fpt);
+        const double lenFrames = std::max (1.0, (double) clipSnap.length * fpt);
+        std::int64_t f0 = 0, f1 = totalFrames;
+        if (clipops::playsBackwards (chSnap, clipSnap))
+        {
+            f1 = std::clamp<std::int64_t> ((std::int64_t) std::llround ((double) totalFrames - offFrames), 1, totalFrames);
+            f0 = std::clamp<std::int64_t> ((std::int64_t) std::llround ((double) f1 - lenFrames), 0, f1 - 1);
+        }
+        else
+        {
+            f0 = std::clamp<std::int64_t> ((std::int64_t) std::llround (offFrames), 0, totalFrames - 1);
+            f1 = std::clamp<std::int64_t> ((std::int64_t) std::llround ((double) f0 + lenFrames), f0 + 1, totalFrames);
+        }
+        const auto outFrames = (int) (f1 - f0);
+        if (outFrames <= 0)
+            return;
+
+        const auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("LYNX/Renders");
+        folder.createDirectory();
+        const auto baseLegal = juce::File::createLegalFileName (juce::String::fromUTF8 (chSnap.name.c_str()) + " (unique)");
+        const auto outFile = folder.getNonexistentChildFile (baseLegal, ".wav", false);
+
+        const unsigned int numChans = rightPtr != nullptr ? 2u : 1u;
+        juce::WavAudioFormat wav;
+        if (auto stream = outFile.createOutputStream())
+        {
+            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (stream.get(), data->sampleRate, numChans, 24, {}, 0));
+            if (writer == nullptr)
+                return;
+            stream.release();
+            juce::AudioBuffer<float> buf ((int) numChans, outFrames);
+            buf.copyFrom (0, 0, leftPtr + f0, outFrames);
+            if (numChans == 2u)
+                buf.copyFrom (1, 0, rightPtr + f0, outFrames);
+            if (! writer->writeFromAudioSampleBuffer (buf, 0, outFrames))
+                return;
+        }
+        else
+        {
+            return;
+        }
+
+        const auto outPathStr = outFile.getFullPathName().toStdString();
+        engine.getSampleLibrary().load (outFile.getFullPathName());
+        engine.editSong ([index, outPathStr] (Song& s) {
+            if (index < 0 || index >= (int) s.playlist.size())
+                return;
+            auto& c = s.playlist[(std::size_t) index];
+            if (c.kind != ClipKind::audio || c.channel < 0 || c.channel >= (int) s.channels.size())
+                return;
+            auto copy = s.channels[(std::size_t) c.channel];
+            const auto base = copy.name;
+            for (int n = 2;; ++n)
+            {
+                const auto candidate = base + " #" + std::to_string (n);
+                if (std::none_of (s.channels.begin(), s.channels.end(), [&] (const ChannelDef& ch) { return ch.name == candidate; }))
+                {
+                    copy.name = candidate;
+                    break;
+                }
+            }
+            copy.samplePath = outPathStr;
+            copy.zones.clear();
+            s.channels.push_back (std::move (copy));
+            c.channel = (int) s.channels.size() - 1;
+            c.offset = 0;
+            c.offsetFraction = 0.0f;
         });
+    });
+}
     else if (clip.kind == ClipKind::automation)
         menu.addItem (tr ("Make unique"), [this, index] {
             engine.editSong ([index] (Song& s) {

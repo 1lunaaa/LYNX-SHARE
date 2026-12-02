@@ -524,6 +524,22 @@ void WaveformDisplay::setEmptyText (const juce::String& text)
     repaint();
 }
 
+void WaveformDisplay::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! draggable || dragging || path.isEmpty() || e.getDistanceFromDragStart() < 5)
+        return;
+    const juce::File file (path);
+    if (! file.existsAsFile())
+        return;
+    dragging = true;
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+}
+
+void WaveformDisplay::mouseUp (const juce::MouseEvent&)
+{
+    dragging = false;
+}
+
 void WaveformDisplay::paint (juce::Graphics& g)
 {
     using namespace theme;
