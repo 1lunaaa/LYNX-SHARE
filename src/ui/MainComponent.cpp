@@ -3981,8 +3981,15 @@ ui::Hint MainComponent::TempoDisplay::hintAt (juce::Point<int> p)
 void MainComponent::TempoDisplay::showMenu()
 {
     const auto bpm = engine.getSong().bpm;
+    const auto metroOn = engine.getTransport().metronome.load();
     juce::PopupMenu menu;
     menu.addSectionHeader (tr ("Tempo") + ": " + juce::String (bpm, 3) + " BPM");
+    menu.addItem (tr ("Metronome ({0} BPM)", { juce::String (bpm, 2) }), true, metroOn, [this, metroOn] {
+        engine.getTransport().metronome.store (! metroOn);
+        if (auto* main = findParentComponentOfClass<MainComponent>())
+            main->refreshModeButton();
+    });
+    menu.addSeparator();
     menu.addItem (tr ("Type value..."), [this, bpm] { ui::typeValue (*this, spec(), bpm, [this] (double v) { setBpm (v); }); });
     menu.addItem (tr ("Tempo tapper..."), [this] { showTap(); });
     menu.addItem (tr ("Half ({0} BPM)", { juce::String (controls::halfTempo (bpm), 2) }), [this, bpm] { setBpm (controls::halfTempo (bpm)); });

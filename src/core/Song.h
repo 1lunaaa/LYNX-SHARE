@@ -1105,7 +1105,7 @@ struct MixerTrack
     // and renders to (empty = an automatic name). Saved.
     std::string recordTo;
     // FL's "Record" position (round 168x, issue #41): where the take is tapped. Saved.
-    RecordSource recordSource = RecordSource::postEq;
+    RecordSource recordSource = RecordSource::externalInput;
     // LYNX extra (issue #41, "(LYNX)" in the menu): with a position after the slots, also record the dry device input as
     // a second take at the same time (DI + processed, for re-amping). Saved.
     bool recordDryToo = false;

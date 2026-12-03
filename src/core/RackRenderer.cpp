@@ -3772,9 +3772,28 @@ void RackRenderer::mixLiveInputTrack (const RackState& state, int t, bool record
 
     liveInput->meters.accumulate (t, peakOf (a, n), peakOf (b, n));
 
-    if (t == 0 ? track.monitor == InputMonitor::off
-               : ! inputMonitored (track.monitor, liveInput->armed[(std::size_t) t].load (std::memory_order_relaxed), playing, recording))
-        return;
+    bool effectiveArmed = liveInput->armed[(std::size_t) t].load (std::memory_order_relaxed);
+if (! effectiveArmed && t > 0 && ! track.toMaster && track.sends.size() == 1 && track.sends[0].level > 0.0f)
+{
+    int dst = track.sends[0].target;
+    for (int depth = 0; depth < 16 && dst > 0 && dst < (int) state.song.mixer.size() && dst < maxMixerTracks; ++depth)
+    {
+        if (liveInput->armed[(std::size_t) dst].load (std::memory_order_relaxed))
+        {
+            effectiveArmed = true;
+            break;
+        }
+        const auto& dm = state.song.mixer[(std::size_t) dst];
+        if (! dm.toMaster && dm.sends.size() == 1 && dm.sends[0].level > 0.0f)
+            dst = dm.sends[0].target;
+        else
+            break;
+    }
+}
+
+if (t == 0 ? track.monitor == InputMonitor::off
+           : ! inputMonitored (track.monitor, effectiveArmed, playing, recording))
+    return;
 
     auto* dl = trackBuffer (t, 0);
     auto* dr = trackBuffer (t, 1);

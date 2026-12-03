@@ -1470,24 +1470,58 @@ void AudioEngine::startAudioTake()
     std::vector<Wanted> wanted;
     std::vector<int> withoutInput;
 
-    for (const auto t : armedInserts)
+    auto upstreamChainStart = [&] (int target) -> int {
+    int cur = target;
+    for (int depth = 0; depth < 16; ++depth)
     {
-        if (t <= 0 || t >= (int) song.mixer.size() || (int) wanted.size() >= maxTakes)
-            continue;
-        const auto& mt = song.mixer[(std::size_t) t];
-        const auto [first, count] = inputChannelsOf (mt, deviceChannels);
-        if (mt.recordSource != RecordSource::externalInput)
+        int found = -1;
+        for (int src = 1; src < (int) song.mixer.size(); ++src)
         {
-            wanted.push_back ({ t, 0, 2, mt.recordSource, false });
-            if (mt.recordDryToo && count > 0 && (int) wanted.size() < maxTakes && (int) wanted.size() < LiveInput::maxTaps)
-                wanted.push_back ({ t, first, count, RecordSource::externalInput, true });
-            continue;
+            if (src == cur)
+                continue;
+            const auto& m = song.mixer[(std::size_t) src];
+            if (! m.toMaster && m.sends.size() == 1 && m.sends[0].target == cur && m.sends[0].level > 0.0f
+                && (! m.effects.empty() || m.inputChannel >= 0))
+            {
+                if (found != -1)
+                {
+                    found = -1;
+                    break;
+                }
+                found = src;
+            }
         }
-        if (count == 0)
-            withoutInput.push_back (t);
-        else
-            wanted.push_back ({ t, first, count });
+        if (found <= 0)
+            break;
+        cur = found;
     }
+    return cur;
+};
+
+for (const auto t : armedInserts)
+{
+    if (t <= 0 || t >= (int) song.mixer.size() || (int) wanted.size() >= maxTakes)
+        continue;
+    const auto& mt = song.mixer[(std::size_t) t];
+    auto [first, count] = inputChannelsOf (mt, deviceChannels);
+    if (count == 0)
+    {
+        const int up = upstreamChainStart (t);
+        if (up != t && up > 0 && up < (int) song.mixer.size())
+            std::tie (first, count) = inputChannelsOf (song.mixer[(std::size_t) up], deviceChannels);
+    }
+    if (mt.recordSource != RecordSource::externalInput)
+    {
+        wanted.push_back ({ t, 0, 2, mt.recordSource, false });
+        if (mt.recordDryToo && count > 0 && (int) wanted.size() < maxTakes && (int) wanted.size() < LiveInput::maxTaps)
+            wanted.push_back ({ t, first, count, RecordSource::externalInput, true });
+        continue;
+    }
+    if (count == 0)
+        withoutInput.push_back (t);
+    else
+        wanted.push_back ({ t, first, count });
+}
 
     if (armedInserts.empty())
         wanted.push_back ({ 0, 0, juce::jmin (2, deviceChannels) });
@@ -1593,10 +1627,10 @@ void AudioEngine::startAudioTake()
             slot.track.store (w.track);
         }
         // a tap after the slots plays back through a new insert (through its own one it would get the effects twice)
-        if (w.point >= RecordSource::postEffects)
-            take->playThrough = 0;
-        else
-            take->playThrough = w.track;
+    if (w.point >= RecordSource::postEffects)
+        take->playThrough = 0;
+    else
+        take->playThrough = upstreamChainStart (w.track);
         // ~22 s at 48 kHz of room between the audio thread and the disk
         take->stream = std::make_unique<takes::TakeStream> (w.channels, 1 << 20);
         if (! take->writer.open (file.getFullPathName().toStdString(), takeSampleRate, w.channels, format))
