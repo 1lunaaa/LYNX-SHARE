@@ -2392,9 +2392,15 @@ juce::Rectangle<float> PlaylistComponent::gainHandle (int index) const
     const auto r = clipBounds (index).toFloat();
     if (r.getWidth() < 30.0f || r.getHeight() - clipTitleHeight < 16.0f)
         return {};
-    // FL 2026: a semicircle sitting on the clip's bottom edge, in the middle
+    // FL 2026: a semicircle sitting on the clip's bottom edge, kept inside the visible portion
     constexpr float radius = 5.0f;
-    return { r.getCentreX() - radius, r.getBottom() - radius - 1.0f, radius * 2.0f, radius + 1.0f };
+    const auto visible = r.getIntersection (gridArea().toFloat());
+    if (visible.getWidth() < radius * 2.0f + 4.0f)
+        return {};
+    const float cx = juce::jlimit (r.getX() + radius + 4.0f,
+                                   r.getRight() - radius - 4.0f,
+                                   visible.getCentreX());
+    return { cx - radius, r.getBottom() - radius - 1.0f, radius * 2.0f, radius + 1.0f };
 }
 
 void PlaylistComponent::showGainMenu (int index)

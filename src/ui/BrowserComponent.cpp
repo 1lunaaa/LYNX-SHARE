@@ -636,6 +636,57 @@ public:
         return true;
     }
 
+    bool removeFile (const juce::File& target)
+    {
+        auto* keep = juce::isPositiveAndBelow (selected, (int) rows.size()) ? rows[(std::size_t) selected] : nullptr;
+        bool removed = false, lostSelection = false;
+        if (flat)
+        {
+            for (auto it = flatNodes.begin(); it != flatNodes.end();)
+            {
+                if ((*it)->file == target)
+                {
+                    lostSelection = lostSelection || (keep == it->get());
+                    it = flatNodes.erase (it);
+                    removed = true;
+                }
+                else
+                    ++it;
+            }
+        }
+        else if (root != nullptr)
+        {
+            std::function<void (Node&)> walk = [&] (Node& n) {
+                for (auto it = n.children.begin(); it != n.children.end();)
+                {
+                    auto& c = **it;
+                    if (! c.folder && c.file == target)
+                    {
+                        lostSelection = lostSelection || (keep == &c);
+                        it = n.children.erase (it);
+                        removed = true;
+                        continue;
+                    }
+                    if (c.folder && c.loaded)
+                        walk (c);
+                    ++it;
+                }
+            };
+            walk (*root);
+        }
+        if (! removed)
+            return false;
+        rebuild();
+        selected = -1;
+        if (! lostSelection)
+            for (int i = 0; i < (int) rows.size(); ++i)
+                if (rows[(std::size_t) i] == keep)
+                    selected = i;
+        hovered = -1;
+        repaint();
+        return true;
+    }
+
     juce::File selectedFile() const
     {
         return juce::isPositiveAndBelow (selected, (int) rows.size()) ? rows[(std::size_t) selected]->file : juce::File();
@@ -1255,6 +1306,8 @@ public:
         if (n.file.existsAsFile())
         {
             dragStarted = true;
+            if (browser.isPreviewPlaying())
+                browser.stopPreview();
             container->startDragging (juce::String (dragDescription) + "|" + n.file.getFullPathName(), this, juce::ScaledImage (dragImage (n)),
                                       true);
         }
@@ -2435,6 +2488,7 @@ public:
             if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
             {
                 dragging = true;
+                browser.stopPreview();
                 container->startDragging (juce::String (dragDescription) + "|" + file.getFullPathName(), this, juce::ScaledImage(), true);
             }
     }
@@ -3522,10 +3576,20 @@ void BrowserComponent::confirmDeleteFile (const juce::File& file)
                                         juce::ModalCallbackFunction::create ([safe, file] (int result) {
                                             if (result == 0 || safe == nullptr)
                                                 return;
+                                            if (safe->previewedFile == file || safe->isPreviewPlaying())
+                                                safe->stopPreview();
                                             if (! file.moveToTrash())
+                                            {
                                                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Delete file"),
                                                                                         tr ("The file could not be deleted."));
-                                            safe->rebuildRoots();
+                                                return;
+                                            }
+                                            const auto treePos = safe->treeView->getViewPosition();
+                                            const auto resPos = safe->resultsView->getViewPosition();
+                                            safe->tree->removeFile (file);
+                                            safe->results->removeFile (file);
+                                            safe->treeView->setViewPosition (treePos);
+                                            safe->resultsView->setViewPosition (resPos);
                                         }));
 }
 
