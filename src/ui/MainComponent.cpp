@@ -646,6 +646,7 @@ MainComponent::MainComponent (AudioEngine& e, bool restoreUserSettings)
         juce::Desktop::getInstance().setGlobalScaleFactor ((float) toolbarLayout.uiScale / 100.0f);
 
     addChildComponent (chordNearHint);
+    addChildComponent (missingFilesToast);
     chordPanel.onMenu = [this] { showChordPanelMenu(); };
     PianoRollComponent::onSelectedKeys = [this] (const std::vector<int>& keys) {
         if (! chordPanel.isVisible())
@@ -1222,6 +1223,13 @@ void MainComponent::resized()
     {
         setupOverlay->setBounds (getLocalBounds());
         setupOverlay->toFront (false);
+    }
+    if (missingFilesToast.isVisible())
+    {
+        const int w = juce::jmin (330, juce::jmax (220, getWidth() - 32));
+        const int h = 58;
+        missingFilesToast.setBounds (getWidth() - w - 16, getHeight() - h - 16, w, h);
+        missingFilesToast.toFront (false);
     }
 }
 
@@ -5812,8 +5820,32 @@ void MainComponent::showMissingFiles (bool afterOpening)
         return;
     }
 
-    auto safe = juce::Component::SafePointer<MainComponent> (this);
     const auto flp = fromFlp ? importedFlpFile : juce::File();
+    if (afterOpening)
+    {
+        juce::StringArray parts;
+        if (! info.files.empty())
+            parts.add (juce::String ((int) info.files.size()) + " " + tr (info.files.size() == 1 ? "sample" : "samples"));
+        if (! info.plugins.empty())
+            parts.add (juce::String ((int) info.plugins.size()) + " " + tr (info.plugins.size() == 1 ? "plugin" : "plugins"));
+
+        auto storedInfo = std::make_shared<MissingFilesInfo> (std::move (info));
+        auto safe = juce::Component::SafePointer<MainComponent> (this);
+        missingFilesToast.onOpen = [safe, storedInfo, afterOpening, fromFlp, flp] {
+            if (safe != nullptr)
+                safe->openMissingFilesWindow (std::move (*storedInfo), afterOpening, fromFlp, flp);
+        };
+        missingFilesToast.showSummary (tr ("Missing files"), parts.joinIntoString (" · ") + " — " + tr ("Click to open"));
+        resized();
+        return;
+    }
+
+    openMissingFilesWindow (std::move (info), false, fromFlp, flp);
+}
+
+void MainComponent::openMissingFilesWindow (MissingFilesInfo info, bool afterOpening, bool fromFlp, juce::File flp)
+{
+    auto safe = juce::Component::SafePointer<MainComponent> (this);
     showMissingFilesDialog (
         std::move (info),
         [safe, flp] (const std::map<std::string, std::string>& relocations) {
@@ -5821,7 +5853,6 @@ void MainComponent::showMissingFiles (bool afterOpening)
                 return;
             if (flp != juce::File())
             {
-                // FL import: imported again with the located samples (the channels become samplers, slices are read...)
                 juce::String error;
                 if (! safe->engine.importFlpFile (flp, error, relocations, true))
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, tr ("Could not open"), error);
@@ -5834,6 +5865,73 @@ void MainComponent::showMissingFiles (bool afterOpening)
             if (safe != nullptr && afterOpening && fromFlp)
                 safe->showImportReport();
         });
+}
+
+void MainComponent::MissingFilesToast::showSummary (const juce::String& titleText, const juce::String& detailText)
+{
+    title = titleText;
+    detail = detailText;
+    hovered = false;
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setVisible (true);
+    toFront (false);
+    repaint();
+    startTimer (3000);
+}
+
+void MainComponent::MissingFilesToast::dismiss()
+{
+    stopTimer();
+    setVisible (false);
+}
+
+void MainComponent::MissingFilesToast::mouseEnter (const juce::MouseEvent&)
+{
+    hovered = true;
+    stopTimer();
+    repaint();
+}
+
+void MainComponent::MissingFilesToast::mouseExit (const juce::MouseEvent&)
+{
+    hovered = false;
+    startTimer (3000);
+    repaint();
+}
+
+void MainComponent::MissingFilesToast::mouseUp (const juce::MouseEvent& e)
+{
+    const auto closeArea = juce::Rectangle<int> (getWidth() - 28, 6, 22, 22);
+    auto openCb = onOpen;
+    dismiss();
+    if (! closeArea.contains (e.getPosition()) && openCb)
+        openCb();
+}
+
+void MainComponent::MissingFilesToast::paint (juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (juce::Colour (0xe6181a20));
+    g.fillRoundedRectangle (b, 8.0f);
+    g.setColour (hovered ? theme::colour::accent : juce::Colour (0x55ffffff));
+    g.drawRoundedRectangle (b, 8.0f, 1.0f);
+
+    g.setColour (juce::Colour (0xfff59e0b));
+    g.fillRoundedRectangle (b.getX() + 8.0f, b.getY() + 11.0f, 4.0f, b.getHeight() - 22.0f, 2.0f);
+
+    const auto textArea = getLocalBounds().withTrimmedLeft (20).withTrimmedRight (30).reduced (0, 8);
+    g.setColour (theme::colour::textPrimary);
+    g.setFont (theme::font (theme::type::body, true));
+    g.drawText (title, textArea.withHeight (20), juce::Justification::centredLeft, true);
+
+    g.setColour (theme::colour::textSecondary);
+    g.setFont (theme::font (theme::type::smallSize, false));
+    g.drawText (detail, textArea.withTrimmedTop (21), juce::Justification::centredLeft, true);
+
+    const auto xArea = juce::Rectangle<float> ((float) getWidth() - 26.0f, 8.0f, 18.0f, 18.0f);
+    g.setColour (theme::colour::textSecondary);
+    g.setFont (theme::font (theme::type::smallSize, true));
+    g.drawText ("x", xArea, juce::Justification::centred, false);
 }
 
 void MainComponent::saveClipboardToBrowser (bool midi)

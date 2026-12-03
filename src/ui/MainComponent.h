@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/MissingFilesDialog.h"
+
 #include "core/Preferences.h"
 #include "core/ChordReadout.h"
 
@@ -149,6 +151,24 @@ private:
     // The "Missing files" window (ui/MissingFilesDialog.h) for the current project; `afterOpening`: shown by opening a
     // project (only when something is missing; the FL import report follows it), else from the menu (always).
     void showMissingFiles (bool afterOpening);
+    class MissingFilesToast final : public juce::Component, private juce::Timer
+    {
+    public:
+        std::function<void()> onOpen;
+        void showSummary (const juce::String& titleText, const juce::String& detailText);
+        void dismiss();
+        void paint (juce::Graphics& g) override;
+        void mouseUp (const juce::MouseEvent& e) override;
+        void mouseEnter (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
+    private:
+        void timerCallback() override { dismiss(); }
+        juce::String title, detail;
+        bool hovered = false;
+    };
+    MissingFilesToast missingFilesToast;
+    void openMissingFilesWindow (MissingFilesInfo info, bool afterOpening, bool fromFlp, juce::File flp);
+
     void openSettings (int page); // ui/SettingsDialog.h SettingsPage: 0 Project, 1 Info, 2 Files, 3 General, 4 Audio, 5 MIDI
     void showPluginManager();
     void showShortcutManager();
