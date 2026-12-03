@@ -209,6 +209,25 @@ void BandLabFxDrawer::changeListenerCallback (juce::ChangeBroadcaster*)
     repaint();
 }
 
+int BandLabFxDrawer::drumTargetInsert() const
+{
+    const auto& s = engine.getSong();
+    const int plIdx = track - 1;
+    if (plIdx >= 0 && plIdx < (int) s.playlistTracks.size())
+    {
+        const auto& pt = s.playlistTracks[(std::size_t) plIdx];
+        if (pt.mixerTrack > 0 && pt.mixerTrack < maxMixerTracks)
+            return pt.mixerTrack;
+        if (pt.channel >= 0 && pt.channel < (int) s.channels.size())
+        {
+            const int chMix = s.channels[(std::size_t) pt.channel].mixerTrack;
+            if (chMix > 0 && chMix < maxMixerTracks)
+                return chMix;
+        }
+    }
+    return juce::jlimit (1, maxMixerTracks - 1, track > 0 ? track : 1);
+}
+
 void BandLabFxDrawer::setTrack (int t)
 {
     const int next = juce::jmax (0, t);
@@ -216,6 +235,47 @@ void BandLabFxDrawer::setTrack (int t)
     {
         track = next;
         clearEmbeddedEditor();
+    }
+    if (mode == Mode::drumMachine)
+    {
+        const int plIdx = track - 1;
+        const auto& s = engine.getSong();
+        if (plIdx >= 0 && plIdx < (int) s.playlistTracks.size())
+        {
+            const int targetIns = drumTargetInsert();
+            int matchedPat = -1;
+            for (int i = (int) s.playlist.size() - 1; i >= 0; --i)
+            {
+                const auto& c = s.playlist[(std::size_t) i];
+                if (c.track == plIdx && c.kind == ClipKind::pattern && c.pattern >= 0 && c.pattern < (int) s.patterns.size())
+                {
+                    matchedPat = c.pattern;
+                    break;
+                }
+            }
+            if (matchedPat < 0)
+            {
+                for (int p = 0; p < (int) s.patterns.size(); ++p)
+                {
+                    const auto& pat = s.patterns[(std::size_t) p];
+                    if (! pat.notes.empty() && std::any_of (pat.notes.begin(), pat.notes.end(), [&] (const Note& n) {
+                        return n.channel >= 0 && n.channel < (int) s.channels.size()
+                               && s.channels[(std::size_t) n.channel].mixerTrack == targetIns;
+                    }))
+                    {
+                        matchedPat = p;
+                        break;
+                    }
+                }
+            }
+            if (matchedPat >= 0 && matchedPat != s.currentPattern)
+                engine.editSong ([matchedPat] (Song& song) { song.currentPattern = matchedPat; });
+        }
+        if (auto* r = dynamic_cast<ChannelRackComponent*> (drumRack.get()))
+        {
+            r->updateSize();
+            r->repaint();
+        }
     }
     if (isVisible() && mode == Mode::input)
         ensureAutoPitchOnTrack();
@@ -248,7 +308,7 @@ void BandLabFxDrawer::setMode (Mode newMode)
             rack->customChannelFilter = [this] (const ChannelDef& ch) -> bool {
                 if (ch.instrument == InstrumentKind::audioClip)
                     return false;
-                const int targetInsert = juce::jlimit (1, maxMixerTracks - 1, track > 0 ? track : 1);
+                const int targetInsert = drumTargetInsert();
                 return ch.mixerTrack == targetInsert;
             };
             drumRack = std::move (rack);
@@ -347,7 +407,7 @@ void BandLabFxDrawer::resized()
             rack->customChannelFilter = [this] (const ChannelDef& ch) -> bool {
                 if (ch.instrument == InstrumentKind::audioClip)
                     return false;
-                const int targetInsert = juce::jlimit (1, maxMixerTracks - 1, track > 0 ? track : 1);
+                const int targetInsert = drumTargetInsert();
                 return ch.mixerTrack == targetInsert;
             };
             drumRack = std::move (rack);
@@ -937,7 +997,7 @@ void BandLabFxDrawer::mouseDown (const juce::MouseEvent& e)
             ChannelDef ch;
             ch.name = "Sample " + std::to_string (idx + 1);
             ch.instrument = InstrumentKind::sampler;
-            ch.mixerTrack = juce::jlimit (1, maxMixerTracks - 1, track > 0 ? track : 1);
+            ch.mixerTrack = drumTargetInsert();
             ch.colour = pal[(std::size_t) idx % 6];
             s.channels.push_back (std::move (ch));
         });

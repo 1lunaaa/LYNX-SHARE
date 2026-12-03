@@ -50,6 +50,7 @@ private:
     void syncEmbeddedEditor();
     void clearEmbeddedEditor();
     int findAutoPitchSlot() const;
+    int drumTargetInsert() const;
     static juce::File locateAutoPitchBundle();
 
     int effectsStartX() const;

@@ -755,6 +755,12 @@ public:
             fxOpen = false;
             fxDrawer.setVisible (false);
         }
+        else if (fxOpen)
+        {
+            const int selTrk = playlist.getSelectedTrack();
+            if (selTrk >= 0 && selTrk < (int) engine.getSong().playlistTracks.size())
+                fxDrawer.setTrack (selTrk + 1);
+        }
     }
 
     void toggleSoundsDrawer (bool open)
@@ -1028,9 +1034,8 @@ public:
             drawPillContainer (leftPillBounds);
             const int selTrk = playlist.getSelectedTrack();
             const auto& s = engine.getSong();
-            const bool isDrumTrack = selTrk >= 0 && selTrk < (int) s.playlistTracks.size()
-                                     && (s.playlistTracks[(std::size_t) selTrk].name == "Ritmos"
-                                         || s.playlistTracks[(std::size_t) selTrk].name == "Caja de ritmos");
+            const auto trkName = (selTrk >= 0 && selTrk < (int) s.playlistTracks.size()) ? s.playlistTracks[(std::size_t) selTrk].name : std::string();
+            const bool isDrumTrack = trkName.rfind ("Ritmos", 0) == 0 || trkName.rfind ("Caja de ritmos", 0) == 0;
             const bool firstActive = fxOpen && (fxDrawer.getMode() == (isDrumTrack ? BandLabFxDrawer::Mode::drumMachine : BandLabFxDrawer::Mode::input));
             const bool fxActive = fxOpen && fxDrawer.getMode() == BandLabFxDrawer::Mode::effects;
             drawTab (1, autoPitchBounds, isDrumTrack ? tr ("Caja de ritmos") : tr ("AutoPitch™"), firstActive);
@@ -1073,9 +1078,8 @@ public:
             const int selTrk = playlist.getSelectedTrack();
             const int t = juce::jmax (1, selTrk + 1);
             const auto& s = engine.getSong();
-            const bool isDrumTrack = selTrk >= 0 && selTrk < (int) s.playlistTracks.size()
-                                     && (s.playlistTracks[(std::size_t) selTrk].name == "Ritmos"
-                                         || s.playlistTracks[(std::size_t) selTrk].name == "Caja de ritmos");
+            const auto trkName = (selTrk >= 0 && selTrk < (int) s.playlistTracks.size()) ? s.playlistTracks[(std::size_t) selTrk].name : std::string();
+            const bool isDrumTrack = trkName.rfind ("Ritmos", 0) == 0 || trkName.rfind ("Caja de ritmos", 0) == 0;
             const auto targetMode = isDrumTrack ? BandLabFxDrawer::Mode::drumMachine : BandLabFxDrawer::Mode::input;
             fxDrawer.setTrack (t);
             const bool alreadyOpen = fxOpen && fxDrawer.getMode() == targetMode;
