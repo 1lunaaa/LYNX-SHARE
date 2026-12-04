@@ -6149,6 +6149,37 @@ bool PlaylistComponent::handleKey (const juce::KeyPress& key)
         return true;
     }
 
+    // Slice (S): split selected clips (or clips under playhead) at the playhead
+    if (! cmd && ! mods.isShiftDown() && ! mods.isAltDown() && letter == 'S')
+    {
+        const auto splitAt = engine.getTransport().positionTicks.load();
+        const auto& song = engine.getSong();
+        std::vector<int> targets = selection;
+        if (targets.empty())
+        {
+            for (int i = 0; i < (int) song.playlist.size(); ++i)
+                if (splitAt > song.playlist[(std::size_t) i].start && splitAt < song.playlist[(std::size_t) i].end())
+                    targets.push_back (i);
+        }
+
+        bool canSplit = false;
+        for (auto i : targets)
+            if (i >= 0 && i < (int) song.playlist.size() && splitAt > song.playlist[(std::size_t) i].start && splitAt < song.playlist[(std::size_t) i].end())
+                canSplit = true;
+
+        if (canSplit)
+        {
+            setSelection ({});
+            engine.editSong ([targets, splitAt] (Song& s) {
+                for (auto i : targets)
+                    if (i >= 0 && i < (int) s.playlist.size() && splitAt > s.playlist[(std::size_t) i].start && splitAt < s.playlist[(std::size_t) i].end())
+                        s.playlist.push_back (splitClip (s.playlist[(std::size_t) i], splitAt));
+            });
+            sortClips();
+            return true;
+        }
+    }
+
     // Shift+Up / Shift+Down: the selected clips (audio, patterns, automation) move one track up / down together
     if (mods.isShiftDown() && ! cmd && ! mods.isAltDown() && (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey) && ! selection.empty())
     {
