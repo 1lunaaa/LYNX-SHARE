@@ -482,12 +482,50 @@ bool makeInstrumentTrack (Song& song, int track, int channel)
     if (mixer <= 0)
         return false;
     auto* t = trackAt (song, track);
+    const auto prevChannel = (t->mode == PlaylistTrackMode::instrument && t->channel != channel) ? t->channel : -1;
+    const auto prevName = (prevChannel >= 0 && prevChannel < (int) song.channels.size())
+                              ? song.channels[(std::size_t) prevChannel].name
+                              : std::string();
+    const auto& nextCh = song.channels[(std::size_t) channel];
+
     t->mode = PlaylistTrackMode::instrument;
     t->channel = channel;
     t->mixerTrack = mixer;
     song.channels[(std::size_t) channel].mixerTrack = mixer;
-    if (t->name.empty())
-        t->name = song.channels[(std::size_t) channel].name;
+    if (t->name.empty() || (! prevName.empty() && t->name == prevName))
+        t->name = nextCh.name;
+    if (nextCh.colour != 0)
+        t->colour = nextCh.colour;
+
+    if (prevChannel >= 0)
+    {
+        std::vector<int> movedPatterns;
+        for (const auto& clip : song.playlist)
+        {
+            if (clip.track == track && clip.kind == ClipKind::pattern
+                && clip.pattern >= 0 && clip.pattern < (int) song.patterns.size()
+                && std::find (movedPatterns.begin(), movedPatterns.end(), clip.pattern) == movedPatterns.end())
+            {
+                movedPatterns.push_back (clip.pattern);
+                auto& pat = song.patterns[(std::size_t) clip.pattern];
+                bool touched = false;
+                for (auto& note : pat.notes)
+                {
+                    if (note.channel == prevChannel)
+                    {
+                        note.channel = channel;
+                        touched = true;
+                    }
+                }
+                if (touched && (! prevName.empty() && pat.name == prevName))
+                {
+                    pat.name = nextCh.name;
+                    if (nextCh.colour != 0)
+                        pat.colour = nextCh.colour;
+                }
+            }
+        }
+    }
     return true;
 }
 
