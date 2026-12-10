@@ -535,8 +535,9 @@ MainComponent::MainComponent (AudioEngine& e, bool restoreUserSettings)
     // recent files (stored in %APPDATA%\LYNX)
     recent.setMaxNumberOfItems (12);
     recent.restoreFromString (PluginHost::settingsFolder().getChildFile ("recentes.txt").loadFileAsString());
+    if (persistent)
+        showWelcomeHub();
     addAndMakeVisible (menuBar);
-    menuBar.setBufferedToImage (true);
     browser.setBufferedToImage (true);
     hintBar.setBufferedToImage (true);
 
@@ -1217,6 +1218,11 @@ void MainComponent::resized()
     if (updateBar.isVisible())
         updateBar.setBounds (below.removeFromTop (updater::UpdateBar::height));
     workspace.setBounds (below);
+    if (welcomeHub != nullptr && welcomeHub->isVisible())
+    {
+        welcomeHub->setBounds (getLocalBounds());
+        welcomeHub->toFront (false);
+    }
     if (danceStage != nullptr)
     {
         danceStage->setBounds (getLocalBounds());
@@ -5305,6 +5311,7 @@ void MainComponent::newProject (bool askAlways)
 
 void MainComponent::startNewProject (Song song, const juce::File& file)
 {
+    hideWelcomeHub();
     engine.stop();
     engine.rewind();
     engine.setSong (std::move (song));
@@ -5441,6 +5448,7 @@ void MainComponent::openFileRequest (const juce::File& file)
 
 void MainComponent::openFile (const juce::File& file)
 {
+    hideWelcomeHub();
     juce::String error;
     crashguard::note (("opening project " + file.getFileName()).toStdString()); // session breadcrumb (round 111)
 
@@ -5551,6 +5559,7 @@ void MainComponent::flpImported (const juce::File& file)
 
 void MainComponent::openLynxProject (const juce::File& file)
 {
+    hideWelcomeHub();
     juce::String error, savedBy;
     auto song = ProjectFile::load (file, error, &savedBy);
 
@@ -6302,14 +6311,14 @@ void MainComponent::setTweakedValue (const AutomationTarget& target, float value
 juce::StringArray MainComponent::getMenuBarNames()
 {
     // FL's menu bar order (REA round 139): FILE EDIT ADD PATTERNS VIEW OPTIONS TOOLS HELP
-    return { tr ("File"), tr ("Edit"), tr ("Add"), tr ("Patterns"), tr ("View"), tr ("Options"), tr ("Tools"), tr ("Help") };
+    return { tr ("File"), tr ("Edit"), tr ("Add"), tr ("Patterns"), tr ("View"), tr ("Options"), tr ("Tools") };
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex (int barIndex, const juce::String&)
 {
     juce::PopupMenu menu;
     // the bar's position → the menu built below (0 File, 1 Edit, 2 View, 3 Patterns, 4 Options, 5 Help, 10 Add, 11 Tools)
-    static constexpr int menus[] = { 0, 1, 10, 3, 2, 4, 11, 5 };
+    static constexpr int menus[] = { 0, 1, 10, 3, 2, 4, 11 };
     const auto index = juce::isPositiveAndBelow (barIndex, (int) std::size (menus)) ? menus[barIndex] : 5;
 
     if (index == 10)
@@ -6413,6 +6422,8 @@ juce::PopupMenu MainComponent::getMenuForIndex (int barIndex, const juce::String
 
     if (index == 0)
     {
+        menu.addItem (tr ("Start screen"), [this] { showWelcomeHub(); });
+        menu.addSeparator();
         menu.addItem (tr ("New") + shortcutText ("file.new"), [this] { newProject(); });
         menu.addItem (tr ("New project..."), [this] { newProject (true); });
 
@@ -6487,38 +6498,145 @@ juce::PopupMenu MainComponent::getMenuForIndex (int barIndex, const juce::String
             exports.addItem (tr ("Project data files (collect the samples into a folder)..."), [this] { collectSamples(); });
             menu.addSubMenu (tr ("Export"), exports);
         }
+
+        struct RecentProjectMenuItem final : public juce::PopupMenu::CustomComponent
         {
-            // Online Sessions, phase 1 (docs/design/ONLINE_SESSIONS.md, round 168a): a project goes to a friend as a
-            // .lynxpack, his part comes back the same way
-            const auto guestCopy = engine.getSong().session.isGuestCopy();
-            juce::PopupMenu online;
-            online.addItem (tr ("Send project..."), ! guestCopy, false, [this] { sessionui::sendProject (sessionContext()); });
-            online.addItem (tr ("Send my part back..."), guestCopy, false, [this] { sessionui::sendPartBack (sessionContext()); });
-            online.addItem (tr ("Merge a part..."), ! guestCopy, false, [this] { sessionui::mergePart (sessionContext()); });
-            online.addSeparator();
-            liveui::addMenuItems (online, liveContext());
-            menu.addSubMenu (tr ("Online session"), online);
-        }
+            RecentProjectMenuItem (juce::File f, bool exists, std::function<void()> onOpenIn, std::function<void()> onTrashIn)
+                : file (std::move (f)), fileExists (exists), onOpen (std::move (onOpenIn)), onTrash (std::move (onTrashIn))
+            {
+                setInterceptsMouseClicks (true, false);
+            }
+
+            void getIdealSize (int& idealWidth, int& idealHeight) override
+            {
+                const auto font = theme::font (theme::type::body);
+                const auto w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, file.getFileName()));
+                idealWidth = juce::jmax (230, w + 64);
+                idealHeight = theme::menus::compact() ? 22 : 26;
+            }
+
+            juce::Rectangle<int> trashBounds() const
+            {
+                const auto sz = getHeight() - 4;
+                return { getWidth() - sz - 8, 2, sz, sz };
+            }
+
+            void paint (juce::Graphics& g) override
+            {
+                if (removed)
+                    return;
+
+                const auto hovered = isItemHighlighted();
+                const auto tb = trashBounds();
+
+                if (hovered && ! trashHover)
+                    theme::fillRoundRect (g, getLocalBounds().reduced (4, 1).toFloat(), theme::radius::sm, theme::colour::bg3);
+
+                g.setFont (theme::font (theme::type::body));
+                g.setColour (fileExists ? theme::colour::textPrimary : theme::colour::textDisabled);
+                g.drawFittedText (file.getFileName(), 14, 0, tb.getX() - 18, getHeight(), juce::Justification::centredLeft, 1);
+
+                if (trashHover)
+                    theme::fillRoundRect (g, tb.toFloat().reduced (1.0f), theme::radius::sm, juce::Colour (0xffe05252).withAlpha (0.18f));
+
+                g.setColour (trashHover ? juce::Colour (0xffe05252) : (hovered ? theme::colour::textSecondary : theme::colour::textDisabled));
+                const auto cx = (float) tb.getCentreX();
+                const auto cy = (float) tb.getCentreY();
+                juce::Path p;
+                p.startNewSubPath (cx - 4.5f, cy - 3.5f);
+                p.lineTo (cx + 4.5f, cy - 3.5f);
+                p.startNewSubPath (cx - 2.0f, cy - 3.5f);
+                p.lineTo (cx - 1.5f, cy - 5.2f);
+                p.lineTo (cx + 1.5f, cy - 5.2f);
+                p.lineTo (cx + 2.0f, cy - 3.5f);
+                p.startNewSubPath (cx - 3.3f, cy - 3.5f);
+                p.lineTo (cx - 2.6f, cy + 4.8f);
+                p.lineTo (cx + 2.6f, cy + 4.8f);
+                p.lineTo (cx + 3.3f, cy - 3.5f);
+                p.startNewSubPath (cx - 1.1f, cy - 1.5f);
+                p.lineTo (cx - 0.9f, cy + 3.0f);
+                p.startNewSubPath (cx + 1.1f, cy - 1.5f);
+                p.lineTo (cx + 0.9f, cy + 3.0f);
+                g.strokePath (p, juce::PathStrokeType (1.25f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
+
+            void mouseMove (const juce::MouseEvent& e) override
+            {
+                const auto over = ! removed && trashBounds().contains (e.getPosition());
+                if (over != trashHover)
+                {
+                    trashHover = over;
+                    repaint();
+                }
+            }
+
+            void mouseExit (const juce::MouseEvent&) override
+            {
+                if (trashHover)
+                {
+                    trashHover = false;
+                    repaint();
+                }
+            }
+
+            void mouseUp (const juce::MouseEvent& e) override
+            {
+                if (removed || ! getLocalBounds().contains (e.getPosition()))
+                    return;
+
+                if (trashBounds().contains (e.getPosition()))
+                {
+                    removed = true;
+                    trashHover = false;
+                    setVisible (false);
+                    if (auto* parent = getParentComponent())
+                        parent->repaint();
+                    if (onTrash)
+                        onTrash();
+                    return;
+                }
+
+                if (fileExists && onOpen)
+                {
+                    auto action = onOpen;
+                    triggerMenuItem();
+                    juce::MessageManager::callAsync (std::move (action));
+                }
+            }
+
+            juce::File file;
+            bool fileExists = false;
+            bool trashHover = false;
+            bool removed = false;
+            std::function<void()> onOpen;
+            std::function<void()> onTrash;
+        };
+
+        auto addRecentMenuItem = [this] (juce::PopupMenu& targetMenu, const juce::File& file) {
+            const auto exists = file.existsAsFile();
+            targetMenu.addCustomItem (-1, std::make_unique<RecentProjectMenuItem> (
+                file, exists,
+                [this, file] { confirmDiscard ([this, file] { openFile (file); }); },
+                [this, file] {
+                    if (file.existsAsFile())
+                        file.moveToTrash();
+                    recent.removeFile (file);
+                    PluginHost::settingsFolder().getChildFile ("recentes.txt").replaceWithText (recent.toString());
+                    menuItemsChanged();
+                    if (recent.getNumFiles() == 0)
+                        juce::PopupMenu::dismissAllActiveMenus();
+                }));
+        };
 
         menu.addSectionHeader (tr ("Recent projects"));
         const auto shown = juce::jmin (recent.getNumFiles(), 10);
         for (int i = 0; i < shown; ++i)
-        {
-            const auto file = recent.getFile (i);
-            juce::PopupMenu::Item item (file.getFileName());
-            item.shortcutKeyDescription = file.getParentDirectory().getFileName(); // its folder on the right
-            item.setEnabled (file.existsAsFile()).setAction ([this, file] { confirmDiscard ([this, file] { openFile (file); }); });
-            menu.addItem (std::move (item));
-        }
+            addRecentMenuItem (menu, recent.getFile (i));
         if (recent.getNumFiles() > shown)
         {
             juce::PopupMenu more;
             for (int i = shown; i < recent.getNumFiles(); ++i)
-            {
-                const auto file = recent.getFile (i);
-                more.addItem (file.getFileName() + "  (" + file.getParentDirectory().getFullPathName() + ")", file.existsAsFile(),
-                              false, [this, file] { confirmDiscard ([this, file] { openFile (file); }); });
-            }
+                addRecentMenuItem (more, recent.getFile (i));
             menu.addSubMenu (tr ("More recent projects"), more);
         }
         if (recent.getNumFiles() == 0)
@@ -6722,6 +6840,44 @@ juce::PopupMenu MainComponent::getMenuForIndex (int barIndex, const juce::String
     }
 
     return menu;
+}
+
+void MainComponent::showWelcomeHub()
+{
+    if (welcomeHub == nullptr)
+    {
+        WelcomeHubComponent::Callbacks cb;
+        cb.onNewProject = [this] {
+            hideWelcomeHub();
+            startNewProject (makeNewProject(), {});
+        };
+        cb.onOpenProject = [this] { chooseFileToOpen(); };
+        cb.onImportFlp = [this] { chooseFileToOpen(); };
+        cb.onOpenRecent = [this] (const juce::File& f) { openFile (f); };
+        cb.onTrashRecent = [this] (const juce::File& f) {
+            if (f.existsAsFile())
+                f.moveToTrash();
+            recent.removeFile (f);
+            PluginHost::settingsFolder().getChildFile ("recentes.txt").replaceWithText (recent.toString());
+            menuItemsChanged();
+        };
+        cb.getRecentList = [this]() -> juce::RecentlyOpenedFilesList& { return recent; };
+        cb.settingsFolder = PluginHost::settingsFolder();
+        welcomeHub = std::make_unique<WelcomeHubComponent> (std::move (cb));
+        addAndMakeVisible (*welcomeHub);
+    }
+    else
+    {
+        welcomeHub->refreshProjects();
+        welcomeHub->setVisible (true);
+    }
+    resized();
+}
+
+void MainComponent::hideWelcomeHub()
+{
+    if (welcomeHub != nullptr)
+        welcomeHub->setVisible (false);
 }
 
 std::unique_ptr<juce::AlertWindow> MainComponent::makeAboutWindow()

@@ -204,13 +204,20 @@ int ChannelRackComponent::shownSteps() const
 
 bool ChannelRackComponent::isShown (int row) const
 {
-    return rackfilter::shows (engine.getSong(), row, filterGroup);
+    const auto& song = engine.getSong();
+    if (filterGroup == rackfilter::all && row >= 0 && row < (int) song.channels.size())
+    {
+        if (song.channels[(std::size_t) row].instrument == InstrumentKind::audioClip)
+            return false;
+        for (const auto& pt : song.playlistTracks)
+            if (pt.mode == PlaylistTrackMode::instrument && pt.channel == row)
+                return false;
+    }
+    return rackfilter::shows (song, row, filterGroup);
 }
 
 int ChannelRackComponent::visibleIndex (int row) const
 {
-    if (filterGroup == rackfilter::all)
-        return row;
 
     int index = 0;
     for (int r = 0; r < row && r < (int) engine.getSong().channels.size(); ++r)
@@ -383,9 +390,6 @@ int ChannelRackComponent::rowAtY (int y) const
     }
 
     const auto index = (y - 4) / rowHeight;
-
-    if (filterGroup == rackfilter::all)
-        return index;
 
     // the index-th shown row (the "add channel" row after the last one)
     const auto count = (int) engine.getSong().channels.size();

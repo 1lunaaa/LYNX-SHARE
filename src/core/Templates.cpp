@@ -63,6 +63,7 @@ std::vector<std::string> templateNames()
 Song makeTemplate (int /*index*/)
 {
     auto s = Song::makeDefault();
+    s.channels.clear();
     s.patterns[0].notes.clear();
     return s;
 }

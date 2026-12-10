@@ -124,6 +124,10 @@ function(lynx_patch_juce_file file)
         lynx_juce_fix("no stale drop state" "LYNX patch (issue #11): not left over"
             "        dragInfo.clear();|NL|        srcMimeTypeAtomList.clear();|NL||NL|        dragAndDropCurrentMimeType = 0;"
             "        dragInfo.clear();|NL|        srcMimeTypeAtomList.clear();|NL|        finishAfterDropDataReceived = false; // LYNX patch (issue #11): not left over from a failed drop|NL||NL|        dragAndDropCurrentMimeType = 0;")
+    elseif(file MATCHES "juce_MenuBarComponent.cpp$")
+        lynx_juce_fix("menu bar mouseUp over tall popup" "LYNX patch: tall popup overlapping menu bar"
+            "    if (itemUnderMouse < 0 && getLocalBounds().contains (e2.x, e2.y))"
+            "    if (itemUnderMouse < 0 && getLocalBounds().contains (e2.x, e2.y) && reallyContains (e2.getPosition(), true)) // LYNX patch: tall popup overlapping menu bar")
     elseif(file MATCHES "juce_PopupMenu.cpp$")
         lynx_juce_fix("submenu corridor" "LYNX patch (issue #18): the way across"
             "        return areaTowardsSubMenu.contains (newGlobalPos.toFloat());|NL|    }"
@@ -214,6 +218,7 @@ endfunction()
 function(lynx_patch_juce juce_dir)
     lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/native/juce_DragAndDrop_linux.cpp")
     lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/windows/juce_ComponentPeer.cpp")
+    lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/menus/juce_MenuBarComponent.cpp")
     lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/menus/juce_PopupMenu.cpp")
     lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/native/juce_Windowing_linux.cpp")
     lynx_patch_juce_file("${juce_dir}/modules/juce_gui_basics/desktop/juce_Displays.cpp")

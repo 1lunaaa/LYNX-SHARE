@@ -2202,9 +2202,9 @@ void RackRenderer::renderChannel (const RackState& state, int i, int n) noexcept
             const auto inRegion = c.instrument == InstrumentKind::audioClip || c.inKeyRegion (list[index].key);
             if (! c.muted && inRegion)
             {
-                // (an audio clip follows its fine tune, not the main pitch: LYNX never moved clips with it)
+                // Follow main pitch on audio clips too when Enable main pitch is active
                 const auto noteCents = e.cents + c.misc.fineTune + instrument.wheelCents()
-                                       + (c.misc.mainPitch && c.instrument != InstrumentKind::audioClip ? state.song.masterPitch : 0.0f);
+                                       + (c.misc.mainPitch ? state.song.masterPitch : 0.0f);
                 // FL's channel Mono / Porta (round 168l): a Mono note over a held one moves the sounding voice instead
                 const auto mode = polyMode (c, instrument);
                 const auto glideSamples = (float) (channelpoly::glideBeats (mode.portaBeats) * ppq / std::max (1.0e-9, chunkTps));
